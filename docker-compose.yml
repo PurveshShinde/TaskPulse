@@ -1,0 +1,101 @@
+services:
+  postgres-db:
+    image: postgres:15-alpine
+    container_name: taskpulse-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend-tier
+
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: taskpulse-pgadmin
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres-db
+    networks:
+      - backend-tier
+
+  redis-cache:
+    image: redis:7-alpine
+    container_name: taskpulse-redis
+    restart: always
+    ports:
+      - "6379:6379"
+    networks:
+      - backend-tier
+
+  backend-api:
+    build:
+      context: ./backend
+    container_name: taskpulse-api
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      DB_HOST: postgres-db
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis-cache
+    depends_on:
+      - postgres-db
+      - redis-cache
+    networks:
+      - frontend-tier
+      - backend-tier
+
+  worker:
+    build:
+      context: ./worker
+    container_name: taskpulse-worker
+    restart: always
+    environment:
+      DB_HOST: postgres-db
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis-cache
+    depends_on:
+      - postgres-db
+      - redis-cache
+    networks:
+      - backend-tier
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: taskpulse-frontend
+    restart: always
+    ports:
+      - "80:80"
+    depends_on:
+      - backend-api
+    networks:
+      - frontend-tier
+
+networks:
+  frontend-tier:
+    driver: bridge
+  backend-tier:
+    driver: bridge
+
+volumes:
+  postgres_data:
